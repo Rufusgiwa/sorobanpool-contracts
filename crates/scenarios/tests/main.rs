@@ -10,6 +10,8 @@ mod failures_and_rules;
 mod footprint;
 #[path = "suite/fuzz.rs"]
 mod fuzz;
+#[path = "suite/wave_rufusgiwa.rs"]
+mod wave_rufusgiwa;
 #[path = "suite/happy_path.rs"]
 mod happy_path;
 #[path = "suite/hardening.rs"]
