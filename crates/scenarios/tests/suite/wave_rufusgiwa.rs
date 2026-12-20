@@ -42,3 +42,98 @@ fn refunds_pending_only_goes_down_once_the_pool_is_settled() {
     assert!(m <= last_members && a <= last_amount);
     assert_eq!(c.gb.refunds_pending(&pool), (0, 0));
 }
+
+use sp_common::math::{bp_of, round_supplier_payable};
+use sp_common::types::{DisputeReason, Outcome};
+
+const PRICE: i128 = USDC * 8 / 10;
+
+/// A fully delivered standard pool with one dispute of 10 units resolved with `outcome`.
+/// Returns the pool and the amount the arbiter moved to members.
+fn resolved_pool(c: &Ctx, outcome: Outcome) -> (u64, i128) {
+    let pool = c.pool(0);
+    let members = c.fill_standard(pool);
+    c.deliver(pool, 420);
+    let id = c.dis.open(
+        &members[0],
+        &pool,
+        &DisputeReason::Damaged,
+        &10,
+        &h(&c.env, 3),
+    );
+    let claimed = 10 * PRICE;
+    let to_member = match &outcome {
+        Outcome::ReleaseToSupplier => 0,
+        Outcome::RefundMember(units) => *units as i128 * PRICE,
+        Outcome::Split(bp) => claimed - round_supplier_payable(claimed, *bp).unwrap(),
+        Outcome::RefundPool => claimed,
+    };
+    c.dis.resolve(&c.arbiter, &id, &outcome, &h(&c.env, 4));
+    (pool, to_member)
+}
+
+#[test]
+fn payout_preview_is_conserved_and_unchanged_by_each_dispute_outcome() {
+    for outcome in [
+        Outcome::ReleaseToSupplier,
+        Outcome::RefundMember(4),
+        Outcome::Split(5_000),
+        Outcome::RefundPool,
+    ] {
+        let c = setup();
+        let pool = c.pool(0);
+        let members = c.fill_standard(pool);
+        c.deliver(pool, 420);
+        let before = c.gb.payout_preview(&pool);
+        let id = c.dis.open(
+            &members[0],
+            &pool,
+            &DisputeReason::Damaged,
+            &10,
+            &h(&c.env, 3),
+        );
+        c.dis.resolve(&c.arbiter, &id, &outcome, &h(&c.env, 4));
+
+        let (net, plat, org, refunds) = c.gb.payout_preview(&pool);
+        // The preview is the undisputed split of what members paid.
+        assert_eq!((net, plat, org, refunds), before, "{outcome:?}");
+        assert_eq!(
+            net + plat + org + refunds,
+            c.gb.pool(&pool).total_paid,
+            "{outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn settlement_after_each_outcome_pays_the_supplier_the_undiverted_amount() {
+    for outcome in [
+        Outcome::ReleaseToSupplier,
+        Outcome::RefundMember(4),
+        Outcome::Split(5_000),
+        Outcome::RefundPool,
+    ] {
+        let c = setup();
+        let (pool, to_member) = resolved_pool(&c, outcome.clone());
+        let p = c.gb.pool(&pool);
+        let gross = 420 * PRICE;
+        let payable = gross - to_member;
+        let fee_bp = p.organizer_fee_bp + p.platform_fee_bp;
+        let supplier_before = c.bal(&c.supplier);
+        let treasury_before = c.bal(&c.treasury);
+
+        c.advance(48 * 3600);
+        c.gb.settle(&pool);
+
+        assert_eq!(
+            c.bal(&c.supplier) - supplier_before,
+            round_supplier_payable(payable, fee_bp).unwrap(),
+            "supplier after {outcome:?}"
+        );
+        assert_eq!(
+            c.bal(&c.treasury) - treasury_before,
+            bp_of(payable, p.platform_fee_bp).unwrap(),
+            "treasury after {outcome:?}"
+        );
+    }
+}
