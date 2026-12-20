@@ -177,3 +177,46 @@ fn commitment_for_an_unknown_pool_is_none_and_actions_return_pool_not_found() {
     );
     assert_eq!(code!(c.gb.try_claim_refund(&who, &missing)), not_found);
 }
+
+#[test]
+fn commit_by_an_unregistered_user_is_rejected() {
+    let c = setup();
+    let pool = c.pool(0);
+    let stranger = Address::generate(&c.env);
+    c.mint.mint(&stranger, &(100 * USDC));
+
+    assert_eq!(
+        code!(c.gb.try_commit(&stranger, &pool, &10)),
+        Some(group_buy::Error::NotAllowedMember as u32)
+    );
+    assert_eq!(c.gb.pool(&pool).total_units, 0);
+    assert_eq!(c.bal(&stranger), 100 * USDC);
+}
+
+#[test]
+fn registration_under_another_role_does_not_allow_trading() {
+    let c = setup();
+    let pool = c.pool(0);
+    let other_supplier = Address::generate(&c.env);
+    c.verify(&other_supplier, Role::Supplier);
+    c.mint.mint(&other_supplier, &(100 * USDC));
+
+    assert_eq!(
+        code!(c.gb.try_commit(&other_supplier, &pool, &10)),
+        Some(group_buy::Error::NotAllowedMember as u32)
+    );
+}
+
+#[test]
+fn a_registered_but_unverified_trader_can_commit_within_the_lowest_cap() {
+    let c = setup();
+    let pool = c.pool(0);
+    let newcomer = Address::generate(&c.env);
+    c.reg
+        .register(&newcomer, &Role::Trader, &h(&c.env, 1), &None);
+    c.mint.mint(&newcomer, &(100 * USDC));
+
+    // 10 units at 1 USDC is under the 50 USDC cap of an unverified trader.
+    c.gb.commit(&newcomer, &pool, &10);
+    assert_eq!(c.gb.pool(&pool).total_units, 10);
+}
