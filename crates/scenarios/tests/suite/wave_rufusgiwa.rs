@@ -137,3 +137,43 @@ fn settlement_after_each_outcome_pays_the_supplier_the_undiverted_amount() {
         );
     }
 }
+
+#[test]
+fn every_view_returns_pool_not_found_for_an_unknown_pool() {
+    let c = setup();
+    let missing = 9_999u64;
+    let who = c.trader();
+    let not_found = Some(group_buy::Error::PoolNotFound as u32);
+
+    assert_eq!(code!(c.gb.try_pool(&missing)), not_found);
+    assert_eq!(code!(c.gb.try_members(&missing, &0, &10)), not_found);
+    assert_eq!(code!(c.gb.try_current_tier(&missing)), not_found);
+    assert_eq!(code!(c.gb.try_quote_commit(&missing, &10)), not_found);
+    assert_eq!(code!(c.gb.try_payout_preview(&missing)), not_found);
+    assert_eq!(
+        code!(c.gb.try_allocated_units_of(&missing, &who)),
+        not_found
+    );
+    assert_eq!(code!(c.gb.try_confirm_deadline(&missing)), not_found);
+    assert_eq!(code!(c.gb.try_dispute_deadline(&missing)), not_found);
+    assert_eq!(code!(c.gb.try_refundable_of(&missing, &who)), not_found);
+    assert_eq!(code!(c.gb.try_refunds_pending(&missing)), not_found);
+    assert_eq!(code!(c.gb.try_escrow_invariant(&missing)), not_found);
+}
+
+#[test]
+fn commitment_for_an_unknown_pool_is_none_and_actions_return_pool_not_found() {
+    let c = setup();
+    let missing = 9_999u64;
+    let who = c.trader();
+    let not_found = Some(group_buy::Error::PoolNotFound as u32);
+
+    assert!(c.gb.commitment(&missing, &who).is_none());
+    assert_eq!(code!(c.gb.try_commit(&who, &missing, &10)), not_found);
+    assert_eq!(code!(c.gb.try_close(&missing)), not_found);
+    assert_eq!(
+        code!(c.gb.try_cancel_pool(&c.organizer, &missing)),
+        not_found
+    );
+    assert_eq!(code!(c.gb.try_claim_refund(&who, &missing)), not_found);
+}
